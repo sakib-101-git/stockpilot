@@ -16,7 +16,7 @@ def test_synthetic_calendar_has_one_row_per_day_numbered_from_one() -> None:
 
 def test_synthetic_calendar_marks_fixed_date_holidays() -> None:
     cal = synthetic_calendar(date(2026, 12, 23), 4).set_index("d")
-    assert cal.loc["d_1", "event_type_1"] is None
+    assert pd.isna(cal.loc["d_1", "event_type_1"])
     assert cal.loc["d_2", "event_type_1"] == "Religious"  # Christmas Eve
     assert cal.loc["d_3", "event_type_1"] == "National"  # Christmas
 

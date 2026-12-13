@@ -17,6 +17,10 @@ MODEL_NAME = "stockpilot-point-forecast"
 CHAMPION_ALIAS = "champion"
 ROOT = Path(__file__).resolve().parents[1]
 TRACKING_DB = ROOT / "mlflow.db"
+# Read once, at import: mlflow.set_tracking_uri() writes MLFLOW_TRACKING_URI
+# back into the environment, so reading it later would just return whatever
+# this process last set rather than the deployment's own setting.
+CONFIGURED_TRACKING_URI = os.environ.get("MLFLOW_TRACKING_URI")
 
 _configured = False
 
@@ -33,7 +37,7 @@ def _configure() -> None:
         return
     # MLFLOW_TRACKING_URI lets a deployment point at durable storage; the
     # default local SQLite file is lost whenever a free-tier container restarts.
-    mlflow.set_tracking_uri(os.environ.get("MLFLOW_TRACKING_URI") or f"sqlite:///{TRACKING_DB}")
+    mlflow.set_tracking_uri(CONFIGURED_TRACKING_URI or f"sqlite:///{TRACKING_DB}")
     mlflow.set_experiment("stockpilot-forecast")
     _configured = True
 
