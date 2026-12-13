@@ -91,6 +91,13 @@ FEATURE_COLUMNS = [
 ]
 
 
+# M5's four event types, in the alphabetical order pandas would infer from the
+# full M5 calendar. Fixed here so a shorter or synthetic calendar encodes the
+# same event as the same number (an inferred category order would shift the
+# codes whenever a calendar happened to contain fewer event types).
+EVENT_TYPES = ["Cultural", "National", "Religious", "Sporting"]
+
+
 def calendar_features(calendar: pd.DataFrame) -> pd.DataFrame:
     """Calendar facts for every day number. Known in advance, so safe for any target day."""
     cal = calendar.assign(day=calendar["d"].str[2:].astype(int)).set_index("day").sort_index()
@@ -98,7 +105,7 @@ def calendar_features(calendar: pd.DataFrame) -> pd.DataFrame:
         {
             "dow": cal["date"].dt.dayofweek,
             "month": cal["date"].dt.month,
-            "event": cal["event_type_1"].astype("category").cat.codes + 1,
+            "event": pd.Categorical(cal["event_type_1"], categories=EVENT_TYPES).codes + 1,
             "snap_CA": cal["snap_CA"],
             "snap_TX": cal["snap_TX"],
             "snap_WI": cal["snap_WI"],
