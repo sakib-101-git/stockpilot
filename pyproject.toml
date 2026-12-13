@@ -35,6 +35,13 @@ dev = [
     "ruff>=0.16.8",
     "streamlit>=1.64.0",
 ]
+# Just what the Streamlit dashboard needs to run. It talks to the API over
+# HTTP and imports no app code, so the hosted dashboard installs only this.
+dashboard = [
+    "pandas>=3.0.6",
+    "requests>=2.34.2",
+    "streamlit>=1.64.0",
+]
 ml = [
     "evidently>=0.7.23",
     "lightgbm>=4.7.0",

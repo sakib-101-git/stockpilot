@@ -1,18 +1,17 @@
-"""Chat interface for the AI assistant."""
+"""Chat interface for the AI assistant.
 
-import uuid
+A thin client like every other page: the assistant runs inside the API
+(POST /assistant/chat), which knows the signed-in shop from the token. The
+dashboard keeps the conversation and sends it along with each question.
+"""
 
 import streamlit as st
+from api_client import ask_assistant, describe_error
 
 st.set_page_config(page_title="Assistant", layout="wide")
 
 if st.session_state.get("token") is None:
     st.warning("Please sign in first.")
-    st.stop()
-
-tenant_id = st.session_state.get("tenant_id")
-if tenant_id is None:
-    st.error("No tenant found for this session. Please sign out and sign in again.")
     st.stop()
 
 st.title("Assistant")
@@ -22,39 +21,31 @@ st.write(
     "edit any order on your behalf."
 )
 
-if st.session_state.get("assistant_tenant_id") != tenant_id:
-    import sys
-    from pathlib import Path
-
-    project_root = str(Path(__file__).resolve().parents[2])
-    if project_root not in sys.path:
-        sys.path.insert(0, project_root)
-
-    from app.services.assistant import Assistant
-
-    st.session_state.assistant = Assistant(uuid.UUID(tenant_id))
-    st.session_state.assistant_tenant_id = tenant_id
+# Start a fresh conversation whenever a different account signs in.
+if st.session_state.get("chat_owner") != st.session_state.get("tenant_id"):
     st.session_state.chat_history = []
-
-if "chat_history" not in st.session_state:
-    st.session_state.chat_history = []
+    st.session_state.chat_owner = st.session_state.get("tenant_id")
 
 for role, message in st.session_state.chat_history:
-    with st.chat_message(role):
+    with st.chat_message("assistant" if role == "model" else "user"):
         st.write(message)
 
 question = st.chat_input("Ask a question")
 if question:
-    st.session_state.chat_history.append(("user", question))
     with st.chat_message("user"):
         st.write(question)
 
+    earlier = [{"role": role, "text": text} for role, text in st.session_state.chat_history]
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
             try:
-                answer = st.session_state.assistant.ask(question)
+                answer = ask_assistant(question, earlier)
             except Exception as exc:
-                answer = f"Something went wrong: {exc}"
-        st.write(answer)
+                answer = None
+                st.error(describe_error(exc))
+        if answer is not None:
+            st.write(answer)
 
-    st.session_state.chat_history.append(("assistant", answer))
+    if answer is not None:
+        st.session_state.chat_history.append(("user", question))
+        st.session_state.chat_history.append(("model", answer))

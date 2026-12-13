@@ -91,9 +91,19 @@ def test_align_calendar_offsets_correctly_for_a_later_first_day(small_calendar) 
     assert aligned.loc[1, "month"] == 1
 
 
-def test_align_calendar_rejects_a_date_not_in_the_calendar(small_calendar) -> None:
-    with pytest.raises(ValueError, match="no entry"):
-        align_calendar(small_calendar, first_day=date(2019, 1, 1), n_days=5)
+def test_align_calendar_covers_dates_outside_the_calendar_file(small_calendar) -> None:
+    # A real shop's sales are years after M5 ends. That used to raise; the
+    # calendar is now built from the dates themselves where the file stops.
+    aligned = align_calendar(small_calendar, first_day=date(2026, 12, 20), n_days=10)
+    assert list(aligned.index) == list(range(1, 11))
+    assert aligned.loc[1, "month"] == 12
+    assert aligned.loc[6, "event"] > 0  # Christmas Day
+    assert aligned.loc[2, "event"] == 0
+
+
+def test_align_calendar_works_without_any_calendar_file(tmp_path) -> None:
+    aligned = align_calendar(tmp_path / "missing.parquet", first_day=date(2026, 1, 5), n_days=7)
+    assert list(aligned["dow"]) == [0, 1, 2, 3, 4, 5, 6]
 
 
 async def test_generate_forecasts_writes_one_row_per_product_per_horizon_day(

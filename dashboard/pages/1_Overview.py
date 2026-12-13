@@ -1,7 +1,11 @@
 """Landing page after login: quick orientation on what needs attention."""
 
 import streamlit as st
-from api_client import get_forecast_summary, get_pending_recommendations
+from api_client import (
+    describe_error,
+    get_forecast_summary,
+    get_pending_recommendations,
+)
 
 st.set_page_config(page_title="Overview", layout="wide")
 
@@ -19,7 +23,7 @@ with col1:
         pending = get_pending_recommendations()
         st.metric("Awaiting your decision", len(pending))
     except Exception as exc:
-        st.error(f"Could not load recommendations: {exc}")
+        st.error(f"Could not load recommendations: {describe_error(exc)}")
 
 with col2:
     st.subheader("Products with a forecast")
@@ -27,7 +31,7 @@ with col2:
         summary = get_forecast_summary()
         st.metric("Tracked products", len(summary))
     except Exception as exc:
-        st.error(f"Could not load forecast summary: {exc}")
+        st.error(f"Could not load forecast summary: {describe_error(exc)}")
 
 st.divider()
 
@@ -39,4 +43,4 @@ try:
     else:
         st.write("No forecasts available yet.")
 except Exception as exc:
-    st.error(f"Could not load forecast summary: {exc}")
+    st.error(f"Could not load forecast summary: {describe_error(exc)}")

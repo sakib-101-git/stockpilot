@@ -62,3 +62,30 @@ def test_promoting_a_different_version_moves_the_alias() -> None:
 
     registry.promote_to_champion(v2)
     assert registry.champion_version() == v2
+
+
+def test_each_tenant_gets_its_own_registered_model() -> None:
+    assert registry.tenant_model_name("a") != registry.tenant_model_name("b")
+
+    version_a = registry.log_and_register(
+        make_model(),
+        params={},
+        metrics={},
+        run_name="a",
+        model_name=registry.tenant_model_name("a"),
+    )
+    registry.promote_to_champion(version_a, registry.tenant_model_name("a"))
+    version_b = registry.log_and_register(
+        make_model(),
+        params={},
+        metrics={},
+        run_name="b",
+        model_name=registry.tenant_model_name("b"),
+    )
+
+    # Versions are numbered per model, so tenant b's first model is also version 1
+    # and promoting it never touches tenant a's champion.
+    assert version_a == version_b == 1
+    assert registry.champion_version(registry.tenant_model_name("a")) == 1
+    with pytest.raises(Exception):  # noqa: B017
+        registry.champion_version(registry.tenant_model_name("b"))

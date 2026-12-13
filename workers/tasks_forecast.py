@@ -16,11 +16,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Forecast, Tenant
 from app.services.drift import check_drift
 from app.services.forecast_data import load_tenant_history
+from ml.calendar import build_calendar
 from ml.features import calendar_features, training_table
 from ml.lgbm import fit
 from ml.lgbm import forecast_future as lgbm_forecast_future
 from ml.quantiles import fit_quantile
-from ml.registry import champion_version, log_and_register, promote_to_champion
+from ml.registry import (
+    champion_version,
+    log_and_register,
+    promote_to_champion,
+    tenant_model_name,
+)
 from workers.celery_app import celery_app, run_async
 
 HORIZON = 28
@@ -40,20 +46,43 @@ async def _set_tenant(session: AsyncSession, tenant_id: uuid.UUID) -> None:
 
 
 def align_calendar(calendar_path, first_day: date, n_days: int) -> pd.DataFrame:
-    """Calendar features indexed 1..n_days, aligned to the tenant's actual first_day."""
-    cal = pd.read_parquet(calendar_path)
-    cal_features = calendar_features(cal)
-    cal_dates = pd.to_datetime(cal["date"]).dt.date
-    day_by_date = {d: i + 1 for i, d in enumerate(sorted(cal_dates.unique()))}
+    """Calendar features indexed 1..n_days, aligned to the tenant's actual first_day.
 
-    if first_day not in day_by_date:
-        raise ValueError(f"calendar has no entry for {first_day}; cannot align")
+    Works for any dates: the M5 calendar file is used where it exists and
+    covers a date, and the rest is built from the dates themselves (see
+    ml/calendar.py). Previously this raised for any date outside M5's
+    2011-2016 range, and failed outright where the file was absent, as it
+    is in the deployed API image.
+    """
+    return calendar_features(build_calendar(first_day, n_days, calendar_path))
 
-    offset = day_by_date[first_day] - 1
-    aligned = cal_features.loc[cal_features.index.isin(range(offset + 1, offset + n_days + 1))]
-    aligned = aligned.copy()
-    aligned.index = aligned.index - offset
-    return aligned
+
+def train_point_model(
+    history,
+    states: list[str],
+    calendar_path,
+    horizon: int = HORIZON,
+    first_origin: int = DEFAULT_FIRST_ORIGIN,
+    stride: int = DEFAULT_STRIDE,
+):
+    """Fit the weighted point-forecast model on a tenant's full history.
+
+    Returns (model, training_table). Shared by the nightly job and by the
+    explain endpoint, which retrains when no registered model is available
+    (a free-tier container loses its local MLflow store on every restart).
+    """
+    cal_train = align_calendar(calendar_path, history.first_day, history.n_days)
+    table = training_table(
+        history.values,
+        history.prices,
+        cal_train,
+        states,
+        cutoff=history.n_days,
+        horizon=horizon,
+        stride=stride,
+        first_origin=first_origin,
+    )
+    return fit(table, weighted=True), table
 
 
 async def generate_forecasts_for_tenant(
@@ -82,30 +111,21 @@ async def generate_forecasts_for_tenant(
             f"need at least {required_days}"
         )
 
-    cal_train = align_calendar(calendar_path, history.first_day, history.n_days)
     states = [tenant.state or "CA"] * len(history.product_ids)
-
-    origin = history.n_days
-    table = training_table(
-        history.values,
-        history.prices,
-        cal_train,
-        states,
-        cutoff=origin,
-        horizon=horizon,
-        stride=stride,
-        first_origin=first_origin,
+    model, table = train_point_model(
+        history, states, calendar_path, horizon=horizon, first_origin=first_origin, stride=stride
     )
-
-    model = fit(table, weighted=True)
+    model_name = tenant_model_name(tenant_id)
+    origin = history.n_days
     version = log_and_register(
         model,
         params={"tenant_id": str(tenant_id), "origin": origin, "weighted": True},
         metrics={},
         run_name=f"tenant-{tenant_id}-{datetime.now(UTC).isoformat()}",
+        model_name=model_name,
     )
-    promote_to_champion(version)
-    model_version = champion_version()
+    promote_to_champion(version, model_name)
+    model_version = champion_version(model_name)
 
     # Calendar for the forecast horizon must extend past the training data's
     # own range, up to origin + horizon, unlike cal_train above.

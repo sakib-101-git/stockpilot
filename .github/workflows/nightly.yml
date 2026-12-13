@@ -1,0 +1,49 @@
+name: Nightly forecasts
+
+# The hosted API runs with INLINE_TASKS and no Celery beat, so nothing
+# refreshes forecasts on its own. This workflow calls the API's admin
+# endpoint once a night instead.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   STOCKPILOT_API_URL  the API's base address, e.g. https://<your-api>.onrender.com
+#   ADMIN_JOB_SECRET    the same value as the API's ADMIN_JOB_SECRET
+# Without them the job skips itself instead of failing.
+
+on:
+  schedule:
+    - cron: "30 2 * * *" # 02:30 UTC every day
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run-nightly-job:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      STOCKPILOT_API_URL: ${{ secrets.STOCKPILOT_API_URL }}
+      ADMIN_JOB_SECRET: ${{ secrets.ADMIN_JOB_SECRET }}
+    steps:
+      - name: Skip when the secrets aren't set
+        if: env.STOCKPILOT_API_URL == '' || env.ADMIN_JOB_SECRET == ''
+        run: echo "::notice::STOCKPILOT_API_URL or ADMIN_JOB_SECRET is not set; skipping."
+
+      - name: Wake the API
+        if: env.STOCKPILOT_API_URL != '' && env.ADMIN_JOB_SECRET != ''
+        # A free Render service sleeps when idle and takes a minute or two to wake.
+        run: |
+          for attempt in $(seq 1 20); do
+            if curl --silent --fail --max-time 20 "${STOCKPILOT_API_URL%/}/health" > /dev/null; then
+              echo "API is up"; exit 0
+            fi
+            echo "waiting for the API (attempt $attempt)"; sleep 15
+          done
+          echo "::error::the API did not wake up"; exit 1
+
+      - name: Run the nightly job
+        if: env.STOCKPILOT_API_URL != '' && env.ADMIN_JOB_SECRET != ''
+        run: |
+          curl --silent --show-error --fail-with-body --max-time 1500 \
+            -X POST "${STOCKPILOT_API_URL%/}/admin/run-nightly-job" \
+            -H "X-Admin-Secret: ${ADMIN_JOB_SECRET}"

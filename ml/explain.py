@@ -40,7 +40,6 @@ async def explain_forecast(session, tenant_id, product_id, target_date, calendar
     from app.db.models import Product, Tenant
     from app.services.forecast_data import load_tenant_history
     from ml.features import build_forecast_rows
-    from ml.registry import load_champion
     from workers.tasks_forecast import align_calendar
 
     product = await session.get(Product, product_id)
@@ -69,5 +68,34 @@ async def explain_forecast(session, tenant_id, product_id, target_date, calendar
     if row.empty:
         raise ValueError("could not rebuild the feature row (insufficient history)")
 
-    model = load_champion()
+    model = _tenant_model(tenant_id, history, states, calendar_path)
     return explain_row(model, row.iloc[0])
+
+
+# Models retrained on demand, keyed by tenant and the exact history they saw,
+# so repeated "explain" clicks don't retrain every time.
+_retrained: dict[tuple, object] = {}
+
+
+def _tenant_model(tenant_id, history, states, calendar_path):
+    """This tenant's registered champion, or a model retrained on the same
+    history when none is registered (the nightly job has not run yet, or a
+    free-tier container restarted and lost its local MLflow store).
+
+    Only ever this tenant's own model: the registry keeps one model per
+    tenant, so another shop's champion can't be picked up here.
+    """
+    from ml.registry import load_champion, tenant_model_name
+    from workers.tasks_forecast import train_point_model
+
+    try:
+        return load_champion(tenant_model_name(tenant_id))
+    except Exception:
+        pass
+
+    key = (str(tenant_id), history.first_day, history.n_days, len(history.product_ids))
+    if key not in _retrained:
+        _retrained.clear()  # keep at most one retrained model in memory
+        model, _ = train_point_model(history, states, calendar_path)
+        _retrained[key] = model
+    return _retrained[key]

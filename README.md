@@ -6,7 +6,12 @@ An AI-powered inventory and demand platform for small retailers: probabilistic
 demand forecasting, budget-constrained reorder recommendations, and an
 explainable assistant, built with Python and FastAPI.
 
-**Status:** under construction (Weeks 1-14 done; 15 next).
+**Status:** core features complete and deployed.
+
+**Live demo:** [dashboard](https://stockpilot-dashboard-osu6.onrender.com) ·
+[API docs](https://stockpilot-api-62ig.onrender.com/docs). Both run on
+Render's free plan and sleep when idle, so the first visit can take a
+minute or two to wake up.
 
 ## What it does
 
@@ -109,7 +114,8 @@ in `docs/decisions/0012-streamlit-dashboard.md`.
 
 **AI assistant.** A chat page in the dashboard answers real questions
 about forecasts, reorder status, and purchasing recommendations by
-calling the same tested backend as tools, using Gemini's free tier — it
+calling the same tested backend as tools, using Gemini's free tier
+(`POST /assistant/chat`, so the dashboard stays a thin client) — it
 never guesses a number it can look up. Tenant scoping is enforced by
 construction (every tool is bound to one tenant's ID, which the model
 never sees or controls), verified with a repeated isolation check rather
@@ -211,6 +217,49 @@ To run the load test against the running API:
 ```bash
 uv run locust -f loadtest/locustfile.py --host http://localhost:8001 --headless -u 10 -r 2 -t 60s
 ```
+
+## Deploying
+
+`render.yaml` describes both services (a Docker API and a Streamlit
+dashboard) as a Render Blueprint, with Postgres on any managed host (the
+live demo uses Neon) and `INLINE_TASKS=true`, so no separate Celery worker
+or Redis is needed: `/health/ready` then only requires the database.
+
+API environment variables:
+
+| Variable | Needed | What it's for |
+| --- | --- | --- |
+| `DATABASE_URL` | yes | app role (`stockpilot_app`), so row-level security applies |
+| `MIGRATION_DATABASE_URL` | yes | owner role, used by Alembic at start-up |
+| `JWT_SECRET_KEY` | yes | signs access tokens |
+| `INLINE_TASKS` | yes on a single service | run imports and forecasts in-request |
+| `REDIS_URL` | only without `INLINE_TASKS` | Celery broker and event stream |
+| `GEMINI_API_KEY` | for the assistant | assistant returns 503 without it |
+| `GEMINI_MODEL` | no | defaults to `gemini-3.5-flash-lite` |
+| `ADMIN_JOB_SECRET` | for admin endpoints | header `X-Admin-Secret` |
+| `MLFLOW_TRACKING_URI` | no | durable model registry; defaults to a local SQLite file, which a free container loses on restart (explanations then retrain on demand) |
+
+The dashboard needs only `STOCKPILOT_API_URL`.
+
+Forecasting no longer needs the M5 files: where `data/processed/calendar.parquet`
+is missing or doesn't cover a date, the calendar is built from the dates
+themselves (`ml/calendar.py`), and each shop gets its own registered model.
+
+**Demo data.** A fresh deployment has no products. To fill an existing,
+empty account with an invented corner shop (20 products, about six months
+of daily sales ending yesterday) and generate its first forecasts:
+
+```bash
+curl -X POST "$API_URL/admin/seed-demo" \
+  -H "X-Admin-Secret: $ADMIN_JOB_SECRET" -H "Content-Type: application/json" \
+  -d '{"email": "owner@example.com"}'
+```
+
+It refuses an account that already has products.
+
+**Nightly forecasts.** `.github/workflows/nightly.yml` calls
+`POST /admin/run-nightly-job` every night once the repository secrets
+`STOCKPILOT_API_URL` and `ADMIN_JOB_SECRET` are set; without them it skips.
 
 ## Running the tests
 
