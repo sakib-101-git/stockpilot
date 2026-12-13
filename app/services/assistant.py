@@ -16,13 +16,13 @@ from datetime import date as date_cls
 from pathlib import Path
 
 from google import genai
+from google.genai import types
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import settings
 from ml.explain import explain_forecast
 
-MODEL_NAME = "gemini-3.5-flash-lite"
 CALENDAR_PATH = Path(__file__).resolve().parents[2] / "data" / "processed" / "calendar.parquet"
 
 SYSTEM_INSTRUCTION = (
@@ -70,13 +70,21 @@ async def _with_tenant_session(tenant_id: uuid.UUID, fn):
 
 
 class Assistant:
-    def __init__(self, tenant_id: uuid.UUID) -> None:
+    def __init__(self, tenant_id: uuid.UUID, history: list[tuple[str, str]] | None = None) -> None:
+        """history: earlier turns as (role, text), role "user" or "model", so a
+        stateless API request can carry on an existing conversation.
+        """
         self._tenant_id = tenant_id
         self._client = genai.Client(api_key=settings.gemini_api_key)
         self._chat = self._client.chats.create(
-            model=MODEL_NAME,
+            model=settings.gemini_model,
+            history=[
+                types.Content(role=role, parts=[types.Part(text=text_)])
+                for role, text_ in (history or [])
+            ],
             config={
                 "tools": [
+                    self._find_products,
                     self._get_forecast,
                     self._explain_forecast,
                     self._get_reorder_status,
@@ -86,6 +94,29 @@ class Assistant:
                 "system_instruction": SYSTEM_INSTRUCTION,
             },
         )
+
+    def _find_products(self, search: str = "") -> str:
+        """Finds products by name or SKU and returns each one's product_id,
+        SKU, name and category. Pass an empty string to list every product.
+        Use this first whenever the user names a product, because every
+        other tool needs its product_id.
+        """
+        from app.db.models import Product
+
+        async def _fetch(session: AsyncSession) -> str:
+            query = select(Product).where(Product.tenant_id == self._tenant_id)
+            if search.strip():
+                pattern = f"%{search.strip()}%"
+                query = query.where(Product.name.ilike(pattern) | Product.sku.ilike(pattern))
+            rows = (await session.execute(query.order_by(Product.name).limit(50))).scalars().all()
+            if not rows:
+                return f"No products match '{search}'."
+            return "\n".join(
+                f"product_id={p.id}, sku={p.sku}, name={p.name}, category={p.category}"
+                for p in rows
+            )
+
+        return _run_async(_with_tenant_session(self._tenant_id, _fetch))
 
     def _get_forecast(self, product_id: str) -> str:
         """Returns the 28-day demand forecast for a product, given its

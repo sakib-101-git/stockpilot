@@ -3,7 +3,7 @@ pages/ directory automatically.
 """
 
 import streamlit as st
-from api_client import get_current_user, login
+from api_client import describe_error, get_current_user, login
 
 st.set_page_config(page_title="Stockpilot", layout="wide")
 
@@ -22,13 +22,22 @@ if st.session_state.token is None:
         submitted = st.form_submit_button("Sign in")
 
     if submitted:
-        result = login(email, password)
+        try:
+            result = login(email, password)
+        except Exception as exc:
+            st.error(describe_error(exc))
+            st.stop()
         if result is None:
             st.error("Invalid email or password.")
         else:
             st.session_state.token = result["access_token"]
             st.session_state.email = email
-            user_info = get_current_user()
+            try:
+                user_info = get_current_user()
+            except Exception as exc:
+                st.session_state.token = None
+                st.error(describe_error(exc))
+                st.stop()
             st.session_state.tenant_id = user_info["tenant_id"]
             st.rerun()
 else:

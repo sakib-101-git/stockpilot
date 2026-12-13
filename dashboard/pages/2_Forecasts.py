@@ -2,7 +2,12 @@
 
 import pandas as pd
 import streamlit as st
-from api_client import explain_forecast, get_forecast_summary, get_product_forecast
+from api_client import (
+    describe_error,
+    explain_forecast,
+    get_forecast_summary,
+    get_product_forecast,
+)
 
 st.set_page_config(page_title="Forecasts", layout="wide")
 
@@ -15,11 +20,14 @@ st.title("Forecasts")
 try:
     summary = get_forecast_summary()
 except Exception as exc:
-    st.error(f"Could not load products: {exc}")
+    st.error(f"Could not load products: {describe_error(exc)}")
     st.stop()
 
 if not summary:
-    st.write("No forecasts available yet.")
+    st.info(
+        "No forecasts yet. Forecasts appear after the nightly job runs on at least "
+        "128 days of sales history for this shop."
+    )
     st.stop()
 
 options = {row["sku"]: row["product_id"] for row in summary}
@@ -29,7 +37,7 @@ product_id = options[selected_sku]
 try:
     forecast_rows = get_product_forecast(product_id)
 except Exception as exc:
-    st.error(f"Could not load forecast: {exc}")
+    st.error(f"Could not load forecast: {describe_error(exc)}")
     st.stop()
 
 if not forecast_rows:
@@ -54,4 +62,4 @@ if st.button("Explain"):
         explanation = explain_forecast(product_id, selected_date)
         st.dataframe(pd.DataFrame(explanation), use_container_width=True)
     except Exception as exc:
-        st.error(f"Could not load explanation: {exc}")
+        st.error(f"Could not load explanation: {describe_error(exc)}")

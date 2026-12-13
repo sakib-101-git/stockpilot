@@ -3,6 +3,7 @@
 import streamlit as st
 from api_client import (
     approve_recommendation,
+    describe_error,
     edit_recommendation,
     generate_recommendations,
     get_pending_recommendations,
@@ -25,7 +26,7 @@ if st.button("Generate"):
         st.success(f"Generated {len(created)} recommendations.")
         st.rerun()
     except Exception as exc:
-        st.error(f"Could not generate recommendations: {exc}")
+        st.error(f"Could not generate recommendations: {describe_error(exc)}")
 
 st.divider()
 
@@ -33,7 +34,7 @@ st.subheader("Pending")
 try:
     pending = get_pending_recommendations()
 except Exception as exc:
-    st.error(f"Could not load recommendations: {exc}")
+    st.error(f"Could not load recommendations: {describe_error(exc)}")
     st.stop()
 
 if not pending:
@@ -51,14 +52,14 @@ else:
                     approve_recommendation(rec["id"])
                     st.rerun()
                 except Exception as exc:
-                    st.error(str(exc))
+                    st.error(describe_error(exc))
 
             if cols[4].button("Reject", key=f"reject_{rec['id']}"):
                 try:
                     reject_recommendation(rec["id"])
                     st.rerun()
                 except Exception as exc:
-                    st.error(str(exc))
+                    st.error(describe_error(exc))
 
             new_qty = st.number_input(
                 "Edit quantity",
@@ -71,4 +72,4 @@ else:
                     edit_recommendation(rec["id"], int(new_qty))
                     st.rerun()
                 except Exception as exc:
-                    st.error(str(exc))
+                    st.error(describe_error(exc))

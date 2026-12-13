@@ -5,6 +5,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.api import (
     admin,
+    assistant,
     auth,
     forecasts,
     health,
@@ -66,3 +67,4 @@ app.include_router(forecasts.router)
 app.include_router(reorder.router)
 app.include_router(order_recommendations.router)
 app.include_router(admin.router)
+app.include_router(assistant.router)
