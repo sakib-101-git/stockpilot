@@ -4995,6 +4995,11 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+dashboard = [
+    { name = "pandas" },
+    { name = "requests" },
+    { name = "streamlit" },
+]
 dev = [
     { name = "httpx" },
     { name = "ipykernel" },
@@ -5042,6 +5047,11 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
+dashboard = [
+    { name = "pandas", specifier = ">=3.0.6" },
+    { name = "requests", specifier = ">=2.34.2" },
+    { name = "streamlit", specifier = ">=1.64.0" },
+]
 dev = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "ipykernel", specifier = ">=7.3.0" },

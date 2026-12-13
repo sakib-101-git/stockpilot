@@ -5,6 +5,7 @@ services:
     dockerfilePath: ./docker/api.Dockerfile
     dockerContext: .
     plan: free
+    healthCheckPath: /health
     envVars:
       - key: DATABASE_URL
         sync: false
@@ -26,8 +27,11 @@ services:
   - type: web
     name: stockpilot-dashboard
     runtime: python
-    buildCommand: pip install uv && uv sync --frozen --no-dev
-    startCommand: uv run streamlit run dashboard/Home.py --server.port $PORT --server.address 0.0.0.0
+    # Install only the dashboard's own packages (Streamlit, requests, pandas),
+    # not the dev tools, and don't let `uv run` re-sync at start: that used
+    # to download about 90 dev packages on every cold start.
+    buildCommand: pip install uv && uv sync --frozen --only-group dashboard
+    startCommand: uv run --no-sync streamlit run dashboard/Home.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
     plan: free
     envVars:
       - key: STOCKPILOT_API_URL
